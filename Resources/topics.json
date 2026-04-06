@@ -1,0 +1,24 @@
+[
+  {"title":"Job Interview","prompt":"Explain why you are the best candidate for your dream role.","category":"professional","iconEmoji":"🎤","difficulty":"medium","isFeatured":true},
+  {"title":"Elevator Pitch","prompt":"Describe what you do in 60 seconds.","category":"professional","iconEmoji":"💡","difficulty":"easy","isFeatured":true},
+  {"title":"Project Update","prompt":"Give a concise project update with next steps.","category":"professional","iconEmoji":"📈","difficulty":"easy","isFeatured":true},
+  {"title":"Meeting Recommendation","prompt":"Present one clear recommendation to your team in under 2 minutes.","category":"professional","iconEmoji":"🧭","difficulty":"medium","isFeatured":true},
+  {"title":"Client Introduction","prompt":"Introduce your company and value clearly to a new client.","category":"professional","iconEmoji":"🤝","difficulty":"medium","isFeatured":true},
+  {"title":"Networking Intro","prompt":"Introduce yourself at a networking event.","category":"professional","iconEmoji":"👋","difficulty":"easy","isFeatured":false},
+  {"title":"Performance Highlight","prompt":"Summarize your top achievement from this month.","category":"professional","iconEmoji":"🏆","difficulty":"medium","isFeatured":false},
+  {"title":"Difficult Conversation","prompt":"Role-play a respectful conversation to resolve a conflict.","category":"professional","iconEmoji":"🗨️","difficulty":"advanced","isFeatured":false},
+
+  {"title":"Weekend Story","prompt":"Tell a short story about your weekend with a clear beginning, middle, and end.","category":"conversational","iconEmoji":"🌤️","difficulty":"easy","isFeatured":false},
+  {"title":"Favorite Hobby","prompt":"Convince someone to try your favorite hobby.","category":"conversational","iconEmoji":"🎯","difficulty":"easy","isFeatured":false},
+  {"title":"Travel Memory","prompt":"Describe a memorable travel experience with vivid details.","category":"conversational","iconEmoji":"✈️","difficulty":"medium","isFeatured":false},
+  {"title":"Book Recommendation","prompt":"Recommend a book and explain why it matters.","category":"conversational","iconEmoji":"📚","difficulty":"medium","isFeatured":false},
+  {"title":"Daily Routine","prompt":"Explain your daily routine in a clear, engaging way.","category":"conversational","iconEmoji":"⏰","difficulty":"easy","isFeatured":false},
+  {"title":"Lesson Learned","prompt":"Share a recent lesson and what changed after it.","category":"conversational","iconEmoji":"🧠","difficulty":"medium","isFeatured":false},
+
+  {"title":"Persuasive Speech","prompt":"Convince your audience to adopt one healthy habit.","category":"creative","iconEmoji":"🗣️","difficulty":"medium","isFeatured":false},
+  {"title":"Debate Opening","prompt":"Open a debate on remote work vs office work.","category":"creative","iconEmoji":"⚖️","difficulty":"advanced","isFeatured":false},
+  {"title":"Teach a Concept","prompt":"Explain a complex concept in simple terms.","category":"creative","iconEmoji":"🧩","difficulty":"medium","isFeatured":false},
+  {"title":"Motivational Talk","prompt":"Give a short motivational speech to someone starting over.","category":"creative","iconEmoji":"🔥","difficulty":"medium","isFeatured":false},
+  {"title":"Future Vision","prompt":"Describe your ideal life in 10 years.","category":"creative","iconEmoji":"🚀","difficulty":"easy","isFeatured":false},
+  {"title":"Short Toast","prompt":"Give a memorable toast for a celebration.","category":"creative","iconEmoji":"🥂","difficulty":"easy","isFeatured":false}
+]

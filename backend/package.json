@@ -1,0 +1,19 @@
+{
+  "name": "speakup-proxy-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SpeakUp MVP proxy backend for transcription + analysis",
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "check": "node --check src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "multer": "^1.4.5-lts.1"
+  }
+}

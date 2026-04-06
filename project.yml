@@ -1,0 +1,50 @@
+name: SpeakUp
+options:
+  bundleIdPrefix: com.tariq
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: 5.9
+    INFOPLIST_FILE: Resources/Info.plist
+packages:
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk.git
+    from: 12.9.0
+targets:
+  SpeakUp:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Domain
+      - path: Services
+        excludes:
+          - "**/*.md"
+      - path: Infrastructure
+        excludes:
+          - "**/*.md"
+      - path: Features
+      - path: UIComponents
+      - path: Resources
+        excludes:
+          - "**/*.md"
+    resources:
+      - path: Resources
+        excludes:
+          - "**/*.md"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tariq.speakup
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: 1.0.0
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseFirestore
+      - package: Firebase
+        product: FirebaseStorage

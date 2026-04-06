@@ -1,0 +1,53 @@
+{
+  "identifier" : "5F25C2C4-5F55-4AAB-8D74-4438605A1B0B",
+  "nonRenewingSubscriptions" : [],
+  "products" : [],
+  "settings" : {
+    "_applicationInternalID" : "0F363A35-AE20-4F1F-8A8C-9EAB985F8AD7",
+    "_developerTeamID" : "",
+    "_failTransactionsEnabled" : false,
+    "_lastSynchronizedDate" : 0,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_subscriptionRenewalRate" : "monthly"
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "7D7C8E3D-4D1A-4D0F-9C10-7DB9B8F50E11",
+      "localizations" : [
+        {
+          "description" : "Unlock unlimited SpeakUp practice sessions and AI feedback.",
+          "displayName" : "SpeakUp Premium",
+          "locale" : "en_US"
+        }
+      ],
+      "name" : "SpeakUp Premium",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "7.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "B1A53B9B-45B1-4A0E-8B8B-5A5D8E8E23B2",
+          "localizations" : [
+            {
+              "description" : "Unlimited monthly access to SpeakUp Premium.",
+              "displayName" : "SpeakUp Monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.speakup.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "SpeakUp Monthly",
+          "subscriptionGroupID" : "7D7C8E3D-4D1A-4D0F-9C10-7DB9B8F50E11",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}
