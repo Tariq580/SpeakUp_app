@@ -1,0 +1,47 @@
+.DS_Store
+
+# Xcode user/local state
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+*.ipa
+*.dSYM
+*.xcarchive
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Node/Firebase backend
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.local
+*.p8
+AuthKey_*.p8
+*ServiceAccount*.json
+*serviceAccount*.json
+service-account*.json
+private-key*.json
+
+# App configuration files with project/API identifiers
+GoogleService-Info.plist
+GoogleService-Info-*.plist
+
+# Firebase local/cache files
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# macOS/editor
+.idea/
+.vscode/
+*.swp

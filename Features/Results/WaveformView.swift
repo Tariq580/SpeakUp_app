@@ -31,7 +31,7 @@ struct WaveformView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
-                        ForEach(words.filter(\.isFillerWord)) { word in
+                        ForEach(fillerWords) { word in
                             WordMarker(
                                 word: word,
                                 totalDuration: safeDuration,
@@ -57,6 +57,12 @@ struct WaveformView: View {
         .background(Color(.systemBackground))
         .cornerRadius(12)
         .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
+    }
+
+    private var fillerWords: [WordTimestamp] {
+        words.enumerated().compactMap { index, word in
+            FillerWordDetector.isFiller(word: word, in: words, at: index) ? word : nil
+        }
     }
 }
 

@@ -119,7 +119,7 @@ final class DebugScenarioStore: ObservableObject {
     }
 }
 
-final class DebugTranscriptionService: TranscriptionServiceProtocol, TranscriptionContextConfigurable, TranscriptionProgressReporting {
+final class DebugTranscriptionService: TranscriptionServiceProtocol, ClipTranscriptionContextConfigurable, TranscriptionProgressReporting {
     private let base: TranscriptionServiceProtocol
     private let scenarioStore: DebugScenarioStore
 
@@ -131,6 +131,27 @@ final class DebugTranscriptionService: TranscriptionServiceProtocol, Transcripti
     func setTranscriptionContext(topicTitle: String, durationSec: TimeInterval) {
         (base as? TranscriptionContextConfigurable)?
             .setTranscriptionContext(topicTitle: topicTitle, durationSec: durationSec)
+    }
+
+    func setTranscriptionContext(
+        topicTitle: String,
+        durationSec: TimeInterval,
+        source: PracticeSession.Source,
+        clipLabel: String?,
+        clipContext: String?
+    ) {
+        if let configurable = base as? ClipTranscriptionContextConfigurable {
+            configurable.setTranscriptionContext(
+                topicTitle: topicTitle,
+                durationSec: durationSec,
+                source: source,
+                clipLabel: clipLabel,
+                clipContext: clipContext
+            )
+        } else {
+            (base as? TranscriptionContextConfigurable)?
+                .setTranscriptionContext(topicTitle: topicTitle, durationSec: durationSec)
+        }
     }
 
     func setProgressHandler(_ handler: ((TranscriptionProgressEvent) -> Void)?) {
@@ -164,10 +185,18 @@ final class DebugAnalysisService: AnalysisServiceProtocol {
     }
 }
 
-final class MockTranscriptionService: TranscriptionServiceProtocol, TranscriptionContextConfigurable, TranscriptionProgressReporting {
+final class MockTranscriptionService: TranscriptionServiceProtocol, ClipTranscriptionContextConfigurable, TranscriptionProgressReporting {
     private var progressHandler: ((TranscriptionProgressEvent) -> Void)?
 
     func setTranscriptionContext(topicTitle: String, durationSec: TimeInterval) { }
+
+    func setTranscriptionContext(
+        topicTitle: String,
+        durationSec: TimeInterval,
+        source: PracticeSession.Source,
+        clipLabel: String?,
+        clipContext: String?
+    ) { }
 
     func setProgressHandler(_ handler: ((TranscriptionProgressEvent) -> Void)?) {
         progressHandler = handler
@@ -194,11 +223,16 @@ final class MockAnalysisService: AnalysisServiceProtocol {
         let contentScore = 8.2
         let confidenceScore = 7.9
         let overall = [paceScore, fillerScore, contentScore, confidenceScore].reduce(0, +) / 4
+        let subject = request.source == .uploadedClip
+            ? (request.clipLabel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? request.clipLabel! : "The speaker")
+            : "You"
+        let possessive = request.source == .uploadedClip ? "\(subject)'s" : "Your"
+        let imperativeSubject = request.source == .uploadedClip ? "\(subject) should" : "You should"
 
         return AnalysisResult(
             pace: .init(score: paceScore, wpm: wpm, feedback: "Good pacing overall. Keep pauses intentional."),
-            fillerWords: .init(score: fillerScore, feedback: "Replace filler words with a short pause.", breakdown: filler),
-            content: .init(score: contentScore, feedback: "Your message was clear and mostly well-structured."),
+            fillerWords: .init(score: fillerScore, feedback: "\(imperativeSubject) replace filler words with a short pause.", breakdown: filler),
+            content: .init(score: contentScore, feedback: "\(possessive) message was clear and mostly well-structured."),
             confidence: .init(score: confidenceScore, feedback: "Solid delivery. Add slight vocal variety for emphasis."),
             overallScore: overall,
             encouragement: "Strong progress. One more practice today could lock the habit in."
@@ -211,12 +245,33 @@ final class MockDetailedInsightsService: DetailedInsightsServiceProtocol {
     private let mockAnalysis = MockAnalysisService()
 
     func fetchDetailedInsights(audioURL: URL, topicTitle: String, durationSec: TimeInterval) async throws -> DetailedInsightsResponse {
+        try await fetchDetailedInsights(
+            audioURL: audioURL,
+            topicTitle: topicTitle,
+            durationSec: durationSec,
+            source: .liveRecording,
+            clipLabel: nil,
+            clipContext: nil
+        )
+    }
+
+    func fetchDetailedInsights(
+        audioURL: URL,
+        topicTitle: String,
+        durationSec: TimeInterval,
+        source: PracticeSession.Source,
+        clipLabel: String?,
+        clipContext: String?
+    ) async throws -> DetailedInsightsResponse {
         let transcriptResponse = try await mockTranscript.transcribe(audioURL: audioURL)
         let analysis = try await mockAnalysis.analyze(
             request: AnalysisRequest(
                 topicTitle: topicTitle,
                 durationSec: durationSec,
-                transcript: transcriptResponse.transcript
+                transcript: transcriptResponse.transcript,
+                source: source,
+                clipLabel: clipLabel,
+                clipContext: clipContext
             )
         )
         let words = WordTimestamp.estimateFromTranscript(transcriptResponse.transcript, totalDuration: durationSec)

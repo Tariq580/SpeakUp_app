@@ -7,12 +7,14 @@ struct PaywallView: View {
     @Environment(\.dismiss) private var dismiss
 
     let isDismissible: Bool
+    let message: String?
     let onUnlocked: (() -> Void)?
 
     @State private var toastMessage: String?
 
-    init(isDismissible: Bool = true, onUnlocked: (() -> Void)? = nil) {
+    init(isDismissible: Bool = true, message: String? = nil, onUnlocked: (() -> Void)? = nil) {
         self.isDismissible = isDismissible
+        self.message = message
         self.onUnlocked = onUnlocked
     }
 
@@ -56,7 +58,7 @@ struct PaywallView: View {
                             .multilineTextAlignment(.center)
                             .foregroundStyle(AppTheme.Colors.textPrimary)
 
-                        Text("One monthly plan. Unlimited speaking practice with AI feedback on every session.")
+                        Text(message ?? "One monthly plan. Unlimited speaking practice with AI feedback on every session.")
                             .font(.body)
                             .multilineTextAlignment(.center)
                             .foregroundStyle(AppTheme.Colors.textSecondary)

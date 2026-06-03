@@ -17,6 +17,16 @@ protocol TranscriptionContextConfigurable {
     func setTranscriptionContext(topicTitle: String, durationSec: TimeInterval)
 }
 
+protocol ClipTranscriptionContextConfigurable: TranscriptionContextConfigurable {
+    func setTranscriptionContext(
+        topicTitle: String,
+        durationSec: TimeInterval,
+        source: PracticeSession.Source,
+        clipLabel: String?,
+        clipContext: String?
+    )
+}
+
 protocol TranscriptionProgressReporting {
     func setProgressHandler(_ handler: ((TranscriptionProgressEvent) -> Void)?)
 }

@@ -51,6 +51,9 @@ const ENABLE_DEV_AUTH = String(process.env.ENABLE_DEV_AUTH || "").toLowerCase() 
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000;
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const RATE_LIMIT_MESSAGE = "SpeakUp is a little busy right now. Please wait a moment and try again.";
+const TEMPORARY_UPSTREAM_MESSAGE = "SpeakUp is having trouble reaching the AI service. Please wait a moment and try again.";
+const QUOTA_EXCEEDED_MESSAGE = "Speech processing is temporarily unavailable because the transcription provider quota is exhausted.";
 
 const SUBSCRIPTION_PRODUCTS = [
   {
@@ -981,9 +984,6 @@ function validateAnalysisResponse(value) {
 }
 
 async function callAnthropic({ url, method, body, contentType }) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-
   const headers = {
     "x-api-key": ANTHROPIC_API_KEY,
     "anthropic-version": "2023-06-01"
@@ -993,64 +993,9 @@ async function callAnthropic({ url, method, body, contentType }) {
     headers["Content-Type"] = contentType;
   }
 
-  try {
-    const response = await fetch(url, {
-      method,
-      headers,
-      body,
-      signal: controller.signal
-    });
-
-    const text = await response.text();
-    const parsed = safeJsonParse(text);
-
-    if (!response.ok) {
-      const providerMessage =
-        parsed?.error?.message ||
-        parsed?.message ||
-        "Upstream request failed with status " + response.status + ".";
-
-      throw classifyUpstreamError(response.status, providerMessage);
-    }
-
-    if (!parsed) {
-      throw new APIError({
-        status: 502,
-        code: "INVALID_PROVIDER_RESPONSE",
-        message: "Provider returned non-JSON response.",
-        retryable: false
-      });
-    }
-
-    return parsed;
-  } catch (error) {
-    if (error instanceof APIError) {
-      throw error;
-    }
-
-    if (error?.name === "AbortError") {
-      throw new APIError({
-        status: 504,
-        code: "UPSTREAM_TIMEOUT",
-        message: "Upstream provider timed out.",
-        retryable: true
-      });
-    }
-
-    throw new APIError({
-      status: 503,
-      code: "UPSTREAM_UNAVAILABLE",
-      message: "Could not reach upstream provider.",
-      retryable: true
-    });
-  } finally {
-    clearTimeout(timeout);
-  }
+  return callProviderWithRetry("anthropic", () => fetchProviderJSON({ url, method, headers, body }));
 }
 async function callOpenAI({ url, method, body, contentType }) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-
   const headers = {
     Authorization: `Bearer ${OPENAI_API_KEY}`
   };
@@ -1058,6 +1003,41 @@ async function callOpenAI({ url, method, body, contentType }) {
   if (contentType) {
     headers["Content-Type"] = contentType;
   }
+
+  return callProviderWithRetry("openai", () => fetchProviderJSON({ url, method, headers, body }));
+}
+
+async function callProviderWithRetry(provider, requestFactory) {
+  const maxAttempts = 2;
+  let lastError;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await requestFactory();
+    } catch (error) {
+      lastError = error;
+      console.error("Upstream provider request failed:", {
+        provider,
+        attempt,
+        code: error instanceof APIError ? error.code : error?.name,
+        status: error instanceof APIError ? error.status : null,
+        message: error?.message || "Unknown upstream error"
+      });
+
+      if (attempt >= maxAttempts || !isRetryableUpstreamError(error)) {
+        throw error;
+      }
+
+      await sleep(retryDelayMs(error));
+    }
+  }
+
+  throw lastError;
+}
+
+async function fetchProviderJSON({ url, method, headers, body }) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
 
   try {
     const response = await fetch(url, {
@@ -1076,7 +1056,12 @@ async function callOpenAI({ url, method, body, contentType }) {
         parsed?.message ||
         `Upstream request failed with status ${response.status}.`;
 
-      throw classifyUpstreamError(response.status, providerMessage);
+      const retryAfter = Number(response.headers.get("retry-after"));
+      const error = classifyUpstreamError(response.status, providerMessage);
+      if (Number.isFinite(retryAfter)) {
+        error.retryAfterMs = Math.max(0, retryAfter * 1000);
+      }
+      throw error;
     }
 
     if (!parsed) {
@@ -1098,7 +1083,7 @@ async function callOpenAI({ url, method, body, contentType }) {
       throw new APIError({
         status: 504,
         code: "UPSTREAM_TIMEOUT",
-        message: "Upstream provider timed out.",
+        message: TEMPORARY_UPSTREAM_MESSAGE,
         retryable: true
       });
     }
@@ -1106,7 +1091,7 @@ async function callOpenAI({ url, method, body, contentType }) {
     throw new APIError({
       status: 503,
       code: "UPSTREAM_UNAVAILABLE",
-      message: "Could not reach upstream provider.",
+      message: TEMPORARY_UPSTREAM_MESSAGE,
       retryable: true
     });
   } finally {
@@ -1115,11 +1100,20 @@ async function callOpenAI({ url, method, body, contentType }) {
 }
 
 function classifyUpstreamError(status, providerMessage) {
-  if (status === 429) {
+  if (isQuotaExceededMessage(status, providerMessage)) {
     return new APIError({
       status: 503,
+      code: "UPSTREAM_QUOTA_EXCEEDED",
+      message: QUOTA_EXCEEDED_MESSAGE,
+      retryable: false
+    });
+  }
+
+  if (status === 429) {
+    return new APIError({
+      status: 429,
       code: "UPSTREAM_RATE_LIMIT",
-      message: providerMessage,
+      message: RATE_LIMIT_MESSAGE,
       retryable: true
     });
   }
@@ -1128,7 +1122,7 @@ function classifyUpstreamError(status, providerMessage) {
     return new APIError({
       status: 503,
       code: "UPSTREAM_ERROR",
-      message: providerMessage,
+      message: TEMPORARY_UPSTREAM_MESSAGE,
       retryable: true
     });
   }
@@ -1139,6 +1133,31 @@ function classifyUpstreamError(status, providerMessage) {
     message: providerMessage,
     retryable: false
   });
+}
+
+function isRetryableUpstreamError(error) {
+  return error instanceof APIError && error.retryable;
+}
+
+function isQuotaExceededMessage(status, providerMessage) {
+  const normalized = String(providerMessage || "").toLowerCase();
+  return status === 429 && (
+    normalized.includes("exceeded your current quota") ||
+    normalized.includes("check your plan and billing") ||
+    normalized.includes("insufficient_quota")
+  );
+}
+
+function retryDelayMs(error) {
+  if (Number.isFinite(error?.retryAfterMs)) {
+    return Math.min(error.retryAfterMs, 3_000);
+  }
+
+  return 700 + Math.floor(Math.random() * 400);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function parseJSONFromModelText(text) {

@@ -11,6 +11,7 @@ struct ResultsView: View {
     @State private var deleteErrorMessage: String?
     @State private var retryErrorMessage: String?
     @State private var isRetrying = false
+    @State private var canRetryAfterFailure = true
     @State private var retryStage: RecordingViewModel.ProcessingStage = .uploading
     @State private var didAppear = false
     @State private var transcriptSearch = ""
@@ -28,9 +29,13 @@ struct ResultsView: View {
                 Text("Your Results")
                     .font(.title.bold())
 
-                Text(currentSession.topicTitle)
+                Text(currentSession.displayTitle)
                     .font(.headline)
                     .foregroundStyle(.secondary)
+
+                if currentSession.isUploadedClip {
+                    uploadedClipHeader
+                }
 
                 resultsSection
 
@@ -156,12 +161,16 @@ struct ResultsView: View {
             if !analysis.improvedVersion.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ImprovedSpeechView(
                     improvedSpeech: analysis.improvedVersion,
-                    originalTranscript: currentSession.transcript
+                    originalTranscript: currentSession.transcript,
+                    isUploadedClip: currentSession.isUploadedClip
                 )
             }
 
             if !analysis.vocabularyEnhancements.isEmpty {
-                VocabularyEnhancementView(enhancements: analysis.vocabularyEnhancements)
+                VocabularyEnhancementView(
+                    enhancements: analysis.vocabularyEnhancements,
+                    isUploadedClip: currentSession.isUploadedClip
+                )
             }
 
             if !analysis.sentenceImprovements.isEmpty {
@@ -233,7 +242,7 @@ struct ResultsView: View {
     }
 
     private var canRetryProcessing: Bool {
-        !isRetrying && currentSession.status != .analyzed
+        !isRetrying && canRetryAfterFailure && currentSession.status != .analyzed
     }
 
     private var shouldShowDetailedInsights: Bool {
@@ -249,6 +258,7 @@ struct ResultsView: View {
 
         Task {
             isRetrying = true
+            canRetryAfterFailure = true
             retryStage = currentSession.status == .transcribed ? .analyzing : .uploading
             var workingSession = currentSession
 
@@ -257,8 +267,7 @@ struct ResultsView: View {
                     retryStage = .uploading
                     try? await Task.sleep(nanoseconds: 200_000_000)
                     retryStage = .transcribing
-                    (environment.transcriptionService as? TranscriptionContextConfigurable)?
-                        .setTranscriptionContext(topicTitle: workingSession.topicTitle, durationSec: workingSession.durationSec)
+                    setTranscriptionContext(for: workingSession)
                     let transcriptResponse = try await environment.transcriptionService.transcribe(audioURL: workingSession.audioFileURL)
                     workingSession = PracticeSession(
                         id: workingSession.id,
@@ -270,7 +279,10 @@ struct ResultsView: View {
                         transcript: transcriptResponse.transcript,
                         analysis: nil,
                         wordTimestamps: transcriptResponse.wordTimestamps,
-                        status: .transcribed
+                        status: .transcribed,
+                        source: workingSession.source,
+                        clipLabel: workingSession.clipLabel,
+                        clipContext: workingSession.clipContext
                     )
                     try environment.sessionStore.update(session: workingSession)
                 }
@@ -280,7 +292,10 @@ struct ResultsView: View {
                     request: AnalysisRequest(
                         topicTitle: workingSession.topicTitle,
                         durationSec: workingSession.durationSec,
-                        transcript: workingSession.transcript
+                        transcript: workingSession.transcript,
+                        source: workingSession.source,
+                        clipLabel: workingSession.clipLabel,
+                        clipContext: workingSession.clipContext
                     )
                 )
 
@@ -295,7 +310,10 @@ struct ResultsView: View {
                     transcript: workingSession.transcript,
                     analysis: analysis,
                     wordTimestamps: workingSession.wordTimestamps,
-                    status: .analyzed
+                    status: .analyzed,
+                    source: workingSession.source,
+                    clipLabel: workingSession.clipLabel,
+                    clipContext: workingSession.clipContext
                 )
 
                 try environment.sessionStore.update(session: analyzed)
@@ -312,14 +330,18 @@ struct ResultsView: View {
                     transcript: workingSession.transcript,
                     analysis: nil,
                     wordTimestamps: workingSession.wordTimestamps,
-                    status: .failed
+                    status: .failed,
+                    source: workingSession.source,
+                    clipLabel: workingSession.clipLabel,
+                    clipContext: workingSession.clipContext
                 )
 
                 try? environment.sessionStore.update(session: failed)
                 currentSession = failed
 
                 let baseMessage = apiError.errorDescription ?? "Processing failed."
-                retryErrorMessage = apiError.isRetryable ? "\(baseMessage) Please retry in a moment." : baseMessage
+                canRetryAfterFailure = !apiError.isRateLimited
+                retryErrorMessage = apiError.isRateLimited ? baseMessage : (apiError.isRetryable ? "\(baseMessage) Please retry in a moment." : baseMessage)
                 AppHaptics.error()
             } catch {
                 let failed = PracticeSession(
@@ -332,11 +354,15 @@ struct ResultsView: View {
                     transcript: workingSession.transcript,
                     analysis: nil,
                     wordTimestamps: workingSession.wordTimestamps,
-                    status: .failed
+                    status: .failed,
+                    source: workingSession.source,
+                    clipLabel: workingSession.clipLabel,
+                    clipContext: workingSession.clipContext
                 )
 
                 try? environment.sessionStore.update(session: failed)
                 currentSession = failed
+                canRetryAfterFailure = true
                 retryErrorMessage = error.localizedDescription
                 AppHaptics.error()
             }
@@ -368,7 +394,7 @@ struct ResultsView: View {
         }
 
         let lines = [
-            "Topic: \(currentSession.topicTitle)",
+            "\(currentSession.isUploadedClip ? "Clip" : "Topic"): \(currentSession.displayTitle)",
             "Date: \(AppFormatters.sessionDate.string(from: currentSession.createdAt))",
             "Duration: \(AppFormatters.conciseDuration(currentSession.durationSec))",
             "",
@@ -394,11 +420,15 @@ struct ResultsView: View {
         let baseRange = NSRange(location: 0, length: (text as NSString).length)
         attributed.addAttribute(.foregroundColor, value: UIColor.label, range: baseRange)
 
-        let fillerWords = currentSession.analysis?.fillerWords.breakdown.keys.map { $0.lowercased() } ?? []
-        let tokens = Set(fillerWords + searchTokens())
+        let tokens = Set(searchTokens())
 
         for token in tokens where !token.isEmpty {
             highlightToken(token, in: text, attributed: attributed)
+        }
+
+        let words = currentSession.wordTimestamps ?? WordTimestamp.estimateFromTranscript(text, totalDuration: currentSession.durationSec)
+        for (index, word) in words.enumerated() where FillerWordDetector.isFiller(word: word, in: words, at: index) {
+            highlightToken(FillerWordDetector.normalized(word.word), in: text, attributed: attributed)
         }
 
         return (try? AttributedString(attributed, including: \.uiKit)) ?? AttributedString(text)
@@ -436,6 +466,40 @@ struct ResultsView: View {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         return Array(sentences.prefix(3))
+    }
+
+    private var uploadedClipHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Uploaded Clip")
+                .font(.caption.bold())
+                .foregroundStyle(Color.black.opacity(0.75))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(AppTheme.Colors.brandYellowSoft)
+                .clipShape(Capsule())
+
+            Text(currentSession.clipDisplayTitle)
+                .font(.headline)
+                .foregroundStyle(AppTheme.Colors.textPrimary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+    }
+
+    private func setTranscriptionContext(for session: PracticeSession) {
+        if let configurable = environment.transcriptionService as? ClipTranscriptionContextConfigurable {
+            configurable.setTranscriptionContext(
+                topicTitle: session.topicTitle,
+                durationSec: session.durationSec,
+                source: session.source,
+                clipLabel: session.clipLabel,
+                clipContext: session.clipContext
+            )
+        } else {
+            (environment.transcriptionService as? TranscriptionContextConfigurable)?
+                .setTranscriptionContext(topicTitle: session.topicTitle, durationSec: session.durationSec)
+        }
     }
 
     private func metricColor(for score: Double) -> Color {

@@ -1,6 +1,11 @@
 import Foundation
 
 struct PracticeSession: Identifiable, Codable, Equatable, Hashable {
+    enum Source: String, Codable {
+        case liveRecording
+        case uploadedClip
+    }
+
     enum Status: String, Codable {
         case recorded
         case transcribed
@@ -18,6 +23,9 @@ struct PracticeSession: Identifiable, Codable, Equatable, Hashable {
     let analysis: AnalysisResult?
     let wordTimestamps: [WordTimestamp]?
     let status: Status
+    let source: Source
+    let clipLabel: String?
+    let clipContext: String?
 
     init(
         id: UUID,
@@ -29,7 +37,10 @@ struct PracticeSession: Identifiable, Codable, Equatable, Hashable {
         transcript: String,
         analysis: AnalysisResult?,
         wordTimestamps: [WordTimestamp]? = nil,
-        status: Status
+        status: Status,
+        source: Source = .liveRecording,
+        clipLabel: String? = nil,
+        clipContext: String? = nil
     ) {
         self.id = id
         self.topicId = topicId
@@ -41,6 +52,9 @@ struct PracticeSession: Identifiable, Codable, Equatable, Hashable {
         self.analysis = analysis
         self.wordTimestamps = wordTimestamps
         self.status = status
+        self.source = source
+        self.clipLabel = clipLabel
+        self.clipContext = clipContext
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -54,6 +68,9 @@ struct PracticeSession: Identifiable, Codable, Equatable, Hashable {
         case analysis
         case wordTimestamps
         case status
+        case source
+        case clipLabel
+        case clipContext
     }
 
     init(from decoder: Decoder) throws {
@@ -68,6 +85,9 @@ struct PracticeSession: Identifiable, Codable, Equatable, Hashable {
         analysis = try container.decodeIfPresent(AnalysisResult.self, forKey: .analysis)
         wordTimestamps = try container.decodeIfPresent([WordTimestamp].self, forKey: .wordTimestamps)
         status = try container.decode(Status.self, forKey: .status)
+        source = try container.decodeIfPresent(Source.self, forKey: .source) ?? .liveRecording
+        clipLabel = try container.decodeIfPresent(String.self, forKey: .clipLabel)
+        clipContext = try container.decodeIfPresent(String.self, forKey: .clipContext)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -82,6 +102,9 @@ struct PracticeSession: Identifiable, Codable, Equatable, Hashable {
         try container.encodeIfPresent(analysis, forKey: .analysis)
         try container.encodeIfPresent(wordTimestamps, forKey: .wordTimestamps)
         try container.encode(status, forKey: .status)
+        try container.encode(source, forKey: .source)
+        try container.encodeIfPresent(clipLabel, forKey: .clipLabel)
+        try container.encodeIfPresent(clipContext, forKey: .clipContext)
     }
 
     var wordCount: Int {
@@ -91,5 +114,18 @@ struct PracticeSession: Identifiable, Codable, Equatable, Hashable {
     var audioFileURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(audioFileName)
+    }
+
+    var isUploadedClip: Bool {
+        source == .uploadedClip
+    }
+
+    var clipDisplayTitle: String {
+        let trimmed = (clipLabel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Uploaded Clip" : trimmed
+    }
+
+    var displayTitle: String {
+        isUploadedClip ? clipDisplayTitle : topicTitle
     }
 }

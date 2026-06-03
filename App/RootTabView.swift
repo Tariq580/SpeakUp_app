@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct RootTabView: View {
+    @EnvironmentObject private var environment: AppEnvironment
     @EnvironmentObject private var sessionController: AppSessionController
 
     @State private var selectedTab: AppTab = .home
@@ -16,6 +17,10 @@ struct RootTabView: View {
     private var onboardingResolutionID: String {
         let userID = sessionController.authSession?.user.id ?? "signed-out"
         return "\(sessionController.isBootstrapping)-\(userID)"
+    }
+
+    private var reminderSyncID: String {
+        sessionController.authSession?.user.id ?? "signed-out"
     }
 
     var body: some View {
@@ -83,6 +88,9 @@ struct RootTabView: View {
         .task(id: onboardingResolutionID) {
             await resolveOnboardingState()
         }
+        .task(id: reminderSyncID) {
+            await syncSavedDailyReminder()
+        }
         .alert("Account", isPresented: Binding(get: { sessionController.errorMessage != nil }, set: { _ in sessionController.clearError() })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -102,6 +110,26 @@ struct RootTabView: View {
         let shouldShowOnboarding = await sessionController.shouldShowOnboardingForCurrentUser()
         showOnboarding = shouldShowOnboarding
         isResolvingOnboarding = false
+    }
+
+    private func syncSavedDailyReminder() async {
+        guard sessionController.authSession != nil else {
+            await environment.reminderService.cancelDailyReminder()
+            return
+        }
+
+        let settings = environment.settingsStore.load()
+        guard settings.dailyReminderEnabled else {
+            await environment.reminderService.cancelDailyReminder()
+            return
+        }
+
+        let granted = await environment.reminderService.requestPermission()
+        guard granted else { return }
+        try? await environment.reminderService.scheduleDailyReminder(
+            hour: settings.reminderHour,
+            minute: settings.reminderMinute
+        )
     }
 
     @ViewBuilder

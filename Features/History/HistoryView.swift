@@ -52,9 +52,16 @@ struct HistoryView: View {
                             ForEach(viewModel.sessions) { session in
                                 HStack(alignment: .center, spacing: 12) {
                                     VStack(alignment: .leading, spacing: 8) {
-                                        Text(session.topicTitle)
-                                            .font(.headline)
-                                            .foregroundStyle(AppTheme.Colors.textPrimary)
+                                        HStack(spacing: 6) {
+                                            if session.isUploadedClip {
+                                                Image(systemName: "paperclip")
+                                                    .font(.caption.weight(.bold))
+                                                    .foregroundStyle(AppTheme.Colors.brandYellow)
+                                            }
+                                            Text(session.displayTitle)
+                                                .font(.headline)
+                                                .foregroundStyle(AppTheme.Colors.textPrimary)
+                                        }
                                         Text(AppFormatters.sessionDate.string(from: session.createdAt))
                                             .font(.subheadline)
                                             .foregroundStyle(.secondary)
@@ -126,7 +133,7 @@ struct HistoryView: View {
                 }
             } message: {
                 if let sessionPendingDelete {
-                    Text("Delete \(sessionPendingDelete.topicTitle) from your history?")
+                    Text("Delete \(sessionPendingDelete.displayTitle) from your history?")
                 }
             }
             .onAppear {

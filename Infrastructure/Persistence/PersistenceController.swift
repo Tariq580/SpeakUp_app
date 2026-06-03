@@ -2,7 +2,7 @@ import CoreData
 import Foundation
 
 enum PersistenceSchema {
-    static let currentVersion = 1
+    static let currentVersion = 2
     static let defaultsKey = "speakup.persistence.schema.version"
 }
 
@@ -140,12 +140,32 @@ final class PersistenceController {
         analysisJSON.attributeType = .stringAttributeType
         analysisJSON.isOptional = true
 
+        let wordTimestampsJSON = NSAttributeDescription()
+        wordTimestampsJSON.name = "wordTimestampsJSON"
+        wordTimestampsJSON.attributeType = .stringAttributeType
+        wordTimestampsJSON.isOptional = true
+
         let statusRaw = NSAttributeDescription()
         statusRaw.name = "statusRaw"
         statusRaw.attributeType = .stringAttributeType
         statusRaw.isOptional = false
 
-        entity.properties = [id, topicId, topicTitle, createdAt, durationSec, audioFileName, transcript, analysisJSON, statusRaw]
+        let sourceRaw = NSAttributeDescription()
+        sourceRaw.name = "sourceRaw"
+        sourceRaw.attributeType = .stringAttributeType
+        sourceRaw.isOptional = true
+
+        let clipLabel = NSAttributeDescription()
+        clipLabel.name = "clipLabel"
+        clipLabel.attributeType = .stringAttributeType
+        clipLabel.isOptional = true
+
+        let clipContext = NSAttributeDescription()
+        clipContext.name = "clipContext"
+        clipContext.attributeType = .stringAttributeType
+        clipContext.isOptional = true
+
+        entity.properties = [id, topicId, topicTitle, createdAt, durationSec, audioFileName, transcript, analysisJSON, wordTimestampsJSON, statusRaw, sourceRaw, clipLabel, clipContext]
         model.entities = [entity]
 
         return model

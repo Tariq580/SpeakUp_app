@@ -270,7 +270,7 @@ private struct TipRow: View {
     }
 }
 
-private struct RecordingProcessingView: View {
+struct RecordingProcessingView: View {
     @ObservedObject var viewModel: RecordingViewModel
     let onRetry: () -> Void
     let onBackToRecording: () -> Void
@@ -335,10 +335,12 @@ private struct RecordingProcessingView: View {
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 24)
 
-                            PrimaryButton(title: "Retry", icon: "arrow.clockwise") {
-                                onRetry()
+                            if viewModel.canRetryProcessing {
+                                PrimaryButton(title: "Retry", icon: "arrow.clockwise") {
+                                    onRetry()
+                                }
+                                .padding(.horizontal, 24)
                             }
-                            .padding(.horizontal, 24)
 
                             Button("Back to Recording") {
                                 onBackToRecording()

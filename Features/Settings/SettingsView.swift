@@ -123,8 +123,7 @@ struct SettingsView: View {
 
                 Section("Data") {
                     Button("Save Settings") {
-                        viewModel.save(using: environment.settingsStore)
-                        viewModel.applyReminder(using: environment.reminderService)
+                        saveAndApplySettings()
                     }
 
                     Button("Export My Data") {
@@ -158,7 +157,7 @@ struct SettingsView: View {
                         Link("Support", destination: supportURL)
                     }
 
-                    Text("Version 1.0.0")
+                    Text("Version 1.0.1")
                         .foregroundStyle(.secondary)
                 }
 
@@ -175,6 +174,9 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .onAppear {
                 viewModel.load(using: environment.settingsStore)
+            }
+            .onChange(of: viewModel.settings) { _ in
+                saveAndApplySettings()
             }
             .fullScreenCover(isPresented: $showPaywall) {
                 PaywallView()
@@ -224,6 +226,11 @@ struct SettingsView: View {
         } catch {
             dataActionErrorMessage = "Could not delete recordings right now. Please try again."
         }
+    }
+
+    private func saveAndApplySettings() {
+        viewModel.save(using: environment.settingsStore)
+        viewModel.applyReminder(using: environment.reminderService)
     }
 
     private func adjustReminder(by minutes: Int) {

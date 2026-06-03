@@ -184,6 +184,9 @@ final class CoreDataSessionStore: SessionStoreProtocol {
         entity.audioFileName = session.audioFileName
         entity.transcript = session.transcript
         entity.statusRaw = session.status.rawValue
+        entity.sourceRaw = session.source.rawValue
+        entity.clipLabel = session.clipLabel
+        entity.clipContext = session.clipContext
 
         if let analysis = session.analysis,
            let data = try? encoder.encode(analysis),
@@ -191,6 +194,14 @@ final class CoreDataSessionStore: SessionStoreProtocol {
             entity.analysisJSON = json
         } else {
             entity.analysisJSON = nil
+        }
+
+        if let wordTimestamps = session.wordTimestamps,
+           let data = try? encoder.encode(wordTimestamps),
+           let json = String(data: data, encoding: .utf8) {
+            entity.wordTimestampsJSON = json
+        } else {
+            entity.wordTimestampsJSON = nil
         }
     }
 
@@ -203,7 +214,16 @@ final class CoreDataSessionStore: SessionStoreProtocol {
             analysis = nil
         }
 
+        let wordTimestamps: [WordTimestamp]?
+        if let json = entity.wordTimestampsJSON,
+           let data = json.data(using: .utf8) {
+            wordTimestamps = try? decoder.decode([WordTimestamp].self, from: data)
+        } else {
+            wordTimestamps = nil
+        }
+
         let status = PracticeSession.Status(rawValue: entity.statusRaw) ?? .failed
+        let source = PracticeSession.Source(rawValue: entity.sourceRaw ?? "") ?? .liveRecording
         let safeTopicTitle = entity.topicTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Untitled Topic" : entity.topicTitle
         let safeDuration = min(max(entity.durationSec, 0), 300)
         let safeAudioFileName = entity.audioFileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -219,7 +239,11 @@ final class CoreDataSessionStore: SessionStoreProtocol {
             audioFileName: safeAudioFileName,
             transcript: entity.transcript,
             analysis: analysis,
-            status: status
+            wordTimestamps: wordTimestamps,
+            status: status,
+            source: source,
+            clipLabel: entity.clipLabel,
+            clipContext: entity.clipContext
         )
     }
 
@@ -245,7 +269,11 @@ final class CoreDataSessionStore: SessionStoreProtocol {
             audioFileName: trimmedAudio,
             transcript: session.transcript,
             analysis: session.analysis,
-            status: session.status
+            wordTimestamps: session.wordTimestamps,
+            status: session.status,
+            source: session.source,
+            clipLabel: session.clipLabel?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+            clipContext: session.clipContext?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         )
     }
 
@@ -259,6 +287,12 @@ final class CoreDataSessionStore: SessionStoreProtocol {
         if FileManager.default.fileExists(atPath: url.path) {
             try? FileManager.default.removeItem(at: url)
         }
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
     }
 }
 

@@ -16,6 +16,7 @@ struct FillerWordCount: Codable, Equatable, Hashable {
     let basically: Int
     let actually: Int
     let literally: Int
+    let honestly: Int
     let kindOf: Int
     let sortOf: Int
 
@@ -29,6 +30,7 @@ struct FillerWordCount: Codable, Equatable, Hashable {
         basically: Int = 0,
         actually: Int = 0,
         literally: Int = 0,
+        honestly: Int = 0,
         kindOf: Int = 0,
         sortOf: Int = 0
     ) {
@@ -41,6 +43,7 @@ struct FillerWordCount: Codable, Equatable, Hashable {
         self.basically = max(0, basically)
         self.actually = max(0, actually)
         self.literally = max(0, literally)
+        self.honestly = max(0, honestly)
         self.kindOf = max(0, kindOf)
         self.sortOf = max(0, sortOf)
     }
@@ -57,13 +60,14 @@ struct FillerWordCount: Codable, Equatable, Hashable {
             basically: value("basically"),
             actually: value("actually"),
             literally: value("literally"),
+            honestly: value("honestly"),
             kindOf: value("kindOf") + value("kind of"),
             sortOf: value("sortOf") + value("sort of")
         )
     }
 
     var totalCount: Int {
-        um + uh + like + so + yeah + youKnow + basically + actually + literally + kindOf + sortOf
+        um + uh + like + so + yeah + youKnow + basically + actually + literally + honestly + kindOf + sortOf
     }
 
     var asDictionary: [String: Int] {
@@ -77,6 +81,7 @@ struct FillerWordCount: Codable, Equatable, Hashable {
             "basically": basically,
             "actually": actually,
             "literally": literally,
+            "honestly": honestly,
             "kindOf": kindOf,
             "sortOf": sortOf
         ]

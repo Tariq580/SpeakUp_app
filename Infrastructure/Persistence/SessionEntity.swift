@@ -11,5 +11,9 @@ final class SessionEntity: NSManagedObject {
     @NSManaged var audioFileName: String
     @NSManaged var transcript: String
     @NSManaged var analysisJSON: String?
+    @NSManaged var wordTimestampsJSON: String?
     @NSManaged var statusRaw: String
+    @NSManaged var sourceRaw: String?
+    @NSManaged var clipLabel: String?
+    @NSManaged var clipContext: String?
 }

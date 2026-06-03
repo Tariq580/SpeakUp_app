@@ -19,20 +19,33 @@ enum APIValidationError: LocalizedError {
 }
 
 enum APIClientError: LocalizedError {
+    private static let rateLimitMessage = "SpeakUp is a little busy right now. Please wait a moment and try again."
+
     case transport(URLError)
     case invalidResponse
     case server(APIErrorEnvelope, statusCode: Int)
     case unexpectedStatus(statusCode: Int)
     case decodingResponse(String)
 
+    var isRateLimited: Bool {
+        switch self {
+        case .server(let envelope, let statusCode):
+            return statusCode == 429 || envelope.code == "UPSTREAM_RATE_LIMIT"
+        case .unexpectedStatus(let statusCode):
+            return statusCode == 429
+        case .transport, .invalidResponse, .decodingResponse:
+            return false
+        }
+    }
+
     var isRetryable: Bool {
         switch self {
         case .transport(let error):
             return error.code.isTransientNetworkFailure
-        case .server(let envelope, _):
-            return envelope.retryable
+        case .server(let envelope, let statusCode):
+            return statusCode == 429 ? false : envelope.retryable
         case .unexpectedStatus(let statusCode):
-            return (500...599).contains(statusCode)
+            return statusCode == 429 ? false : (500...599).contains(statusCode)
         case .invalidResponse, .decodingResponse:
             return false
         }
@@ -52,9 +65,9 @@ enum APIClientError: LocalizedError {
         case .invalidResponse:
             return "The server response was invalid."
         case .server(let envelope, _):
-            return envelope.message
+            return isRateLimited ? Self.rateLimitMessage : envelope.message
         case .unexpectedStatus:
-            return "Unexpected server response."
+            return isRateLimited ? Self.rateLimitMessage : "Unexpected server response."
         case .decodingResponse(let message):
             return message
         }

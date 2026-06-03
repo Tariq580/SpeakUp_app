@@ -18,6 +18,7 @@ final class RecordingViewModel: ObservableObject {
     @Published var showLanguageError = false
     @Published private(set) var processingSession: PracticeSession?
     @Published private(set) var didCompleteProcessingStages = false
+    @Published private(set) var canRetryProcessing = true
 
     private let minimumDurationSec: TimeInterval = 10
 
@@ -49,6 +50,7 @@ final class RecordingViewModel: ObservableObject {
         analysisService: AnalysisServiceProtocol
     ) {
         errorMessage = nil
+        canRetryProcessing = true
         showLanguageError = false
         completedSession = nil
         didCompleteProcessingStages = false
@@ -95,6 +97,61 @@ final class RecordingViewModel: ObservableObject {
         }
     }
 
+    func processUploadedClip(
+        audioURL: URL,
+        durationSec: TimeInterval,
+        clipLabel: String?,
+        clipContext: String?,
+        sessionStore: SessionStoreProtocol,
+        transcriptionService: TranscriptionServiceProtocol,
+        analysisService: AnalysisServiceProtocol
+    ) {
+        errorMessage = nil
+        canRetryProcessing = true
+        showLanguageError = false
+        completedSession = nil
+        didCompleteProcessingStages = false
+        processingStage = .idle
+
+        let trimmedLabel = clipLabel?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        let trimmedContext = clipContext?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        let title = trimmedLabel ?? "Uploaded Clip"
+        let safeDuration = min(max(durationSec, 1), 300)
+
+        Task {
+            do {
+                let session = PracticeSession(
+                    id: UUID(),
+                    topicId: UUID(),
+                    topicTitle: title,
+                    createdAt: Date(),
+                    durationSec: safeDuration,
+                    audioFileName: audioURL.lastPathComponent,
+                    transcript: "",
+                    analysis: nil,
+                    status: .recorded,
+                    source: .uploadedClip,
+                    clipLabel: trimmedLabel,
+                    clipContext: trimmedContext
+                )
+
+                try sessionStore.save(session: session)
+                processingSession = session
+
+                await process(
+                    session: session,
+                    audioURL: audioURL,
+                    sessionStore: sessionStore,
+                    transcriptionService: transcriptionService,
+                    analysisService: analysisService
+                )
+            } catch {
+                AppHaptics.error()
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
     func retryProcessing(
         sessionStore: SessionStoreProtocol,
         transcriptionService: TranscriptionServiceProtocol,
@@ -114,6 +171,7 @@ final class RecordingViewModel: ObservableObject {
         }
 
         errorMessage = nil
+        canRetryProcessing = true
         showLanguageError = false
         completedSession = nil
         didCompleteProcessingStages = false
@@ -137,6 +195,7 @@ final class RecordingViewModel: ObservableObject {
 
     func clearProcessingError() {
         errorMessage = nil
+        canRetryProcessing = true
         showLanguageError = false
         didCompleteProcessingStages = false
         processingStage = .idle
@@ -147,6 +206,7 @@ final class RecordingViewModel: ObservableObject {
         isProcessing = false
         processingStage = .idle
         errorMessage = nil
+        canRetryProcessing = true
         showMinimumDurationError = false
         completedSession = nil
         showLanguageError = false
@@ -180,8 +240,7 @@ final class RecordingViewModel: ObservableObject {
         do {
             if session.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 processingStage = .uploading
-                (transcriptionService as? TranscriptionContextConfigurable)?
-                    .setTranscriptionContext(topicTitle: session.topicTitle, durationSec: session.durationSec)
+                setTranscriptionContext(for: session, service: transcriptionService)
                 let transcriptResponse = try await transcriptionService.transcribe(audioURL: audioURL)
 
 
@@ -195,7 +254,10 @@ final class RecordingViewModel: ObservableObject {
                     transcript: transcriptResponse.transcript,
                     analysis: nil,
                     wordTimestamps: transcriptResponse.wordTimestamps,
-                    status: .transcribed
+                    status: .transcribed,
+                    source: session.source,
+                    clipLabel: session.clipLabel,
+                    clipContext: session.clipContext
                 )
                 processingSession = session
                 try sessionStore.update(session: session)
@@ -206,7 +268,10 @@ final class RecordingViewModel: ObservableObject {
                 request: AnalysisRequest(
                     topicTitle: session.topicTitle,
                     durationSec: session.durationSec,
-                    transcript: session.transcript
+                    transcript: session.transcript,
+                    source: session.source,
+                    clipLabel: session.clipLabel,
+                    clipContext: session.clipContext
                 )
             )
 
@@ -220,7 +285,10 @@ final class RecordingViewModel: ObservableObject {
                 transcript: session.transcript,
                 analysis: analysis,
                 wordTimestamps: session.wordTimestamps,
-                status: .analyzed
+                status: .analyzed,
+                source: session.source,
+                clipLabel: session.clipLabel,
+                clipContext: session.clipContext
             )
 
             processingStage = .almostDone
@@ -238,6 +306,7 @@ final class RecordingViewModel: ObservableObject {
             processingSession = failedSession
             isProcessing = false
             didCompleteProcessingStages = false
+            canRetryProcessing = true
             errorMessage = backendError.errorDescription ?? "Processing failed."
 
             switch backendError {
@@ -251,13 +320,15 @@ final class RecordingViewModel: ObservableObject {
             isProcessing = false
             didCompleteProcessingStages = false
             let baseMessage = apiError.errorDescription ?? "Network request failed."
-            errorMessage = apiError.isRetryable ? "\(baseMessage) Please retry in a moment." : baseMessage
+            canRetryProcessing = !apiError.isRateLimited
+            errorMessage = apiError.isRateLimited ? baseMessage : (apiError.isRetryable ? "\(baseMessage) Please retry in a moment." : baseMessage)
         } catch {
             AppHaptics.error()
             let failedSession = markFailedIfNeeded(session, store: sessionStore)
             processingSession = failedSession
             isProcessing = false
             didCompleteProcessingStages = false
+            canRetryProcessing = true
             errorMessage = error.localizedDescription
         }
     }
@@ -285,9 +356,33 @@ final class RecordingViewModel: ObservableObject {
             transcript: session.transcript,
             analysis: session.analysis,
             wordTimestamps: session.wordTimestamps,
-            status: .failed
+            status: .failed,
+            source: session.source,
+            clipLabel: session.clipLabel,
+            clipContext: session.clipContext
         )
         try? store.update(session: failed)
         return failed
+    }
+
+    private func setTranscriptionContext(for session: PracticeSession, service: TranscriptionServiceProtocol) {
+        if let configurable = service as? ClipTranscriptionContextConfigurable {
+            configurable.setTranscriptionContext(
+                topicTitle: session.topicTitle,
+                durationSec: session.durationSec,
+                source: session.source,
+                clipLabel: session.clipLabel,
+                clipContext: session.clipContext
+            )
+        } else {
+            (service as? TranscriptionContextConfigurable)?
+                .setTranscriptionContext(topicTitle: session.topicTitle, durationSec: session.durationSec)
+        }
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
     }
 }

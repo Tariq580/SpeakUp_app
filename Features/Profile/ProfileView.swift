@@ -80,6 +80,9 @@ struct ProfileView: View {
                 settingsViewModel.load(using: environment.settingsStore)
                 viewModel.load(using: environment.sessionStore)
             }
+            .onChange(of: settingsViewModel.settings) { _ in
+                saveAndApplySettings()
+            }
             .fullScreenCover(isPresented: $showPaywall) {
                 PaywallView(isDismissible: true)
             }
@@ -449,8 +452,7 @@ struct ProfileView: View {
 
             VStack(spacing: 12) {
                 Button("Save Settings") {
-                    settingsViewModel.save(using: environment.settingsStore)
-                    settingsViewModel.applyReminder(using: environment.reminderService)
+                    saveAndApplySettings()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .foregroundStyle(AppTheme.Colors.textPrimary)
@@ -515,7 +517,7 @@ struct ProfileView: View {
                     Divider()
                 }
 
-                Text("Version 1.0.0")
+                Text("Version 1.0.1")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -535,6 +537,11 @@ struct ProfileView: View {
             return AppTheme.Colors.success
         }
         return .secondary
+    }
+
+    private func saveAndApplySettings() {
+        settingsViewModel.save(using: environment.settingsStore)
+        settingsViewModel.applyReminder(using: environment.reminderService)
     }
 
     private var reminderTimeBinding: Binding<Date> {
@@ -604,4 +611,3 @@ struct ProfileView: View {
         }
     }
 }
-

@@ -3,6 +3,7 @@ import SwiftUI
 struct ImprovedSpeechView: View {
     let improvedSpeech: ImprovedSpeech
     let originalTranscript: String
+    let isUploadedClip: Bool
     @State private var showingComparison = false
 
     var body: some View {
@@ -36,7 +37,11 @@ struct ImprovedSpeechView: View {
             )
 
             if showingComparison {
-                ComparisonView(original: originalTranscript, improved: improvedSpeech.text)
+                ComparisonView(
+                    original: originalTranscript,
+                    improved: improvedSpeech.text,
+                    isUploadedClip: isUploadedClip
+                )
             } else {
                 ImprovedTextView(improvedSpeech: improvedSpeech)
             }
@@ -105,11 +110,12 @@ private struct ImprovedTextView: View {
 private struct ComparisonView: View {
     let original: String
     let improved: String
+    let isUploadedClip: Bool
 
     var body: some View {
         HStack(spacing: 12) {
             comparisonColumn(
-                title: "Your Version",
+                title: isUploadedClip ? "Original Clip" : "Your Version",
                 icon: "xmark.circle.fill",
                 iconColor: .red,
                 background: Color.red.opacity(0.06),

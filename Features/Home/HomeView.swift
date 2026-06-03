@@ -1,4 +1,6 @@
+import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct HomeView: View {
     @EnvironmentObject private var environment: AppEnvironment
@@ -11,6 +13,10 @@ struct HomeView: View {
     @State private var selectedTopicForRecording: Topic?
     @State private var pendingTopicAfterPurchase: Topic?
     @State private var shouldOpenTopicsAfterPurchase = false
+    @State private var showingClipAnalysis = false
+    @State private var shouldOpenClipAfterPurchase = false
+
+    private let clipPaywallMessage = "You've used your free session. Subscribe to SpeakUp Pro to analyze unlimited clips and record unlimited sessions for $7.99/month."
 
     var body: some View {
         NavigationStack {
@@ -51,6 +57,12 @@ struct HomeView: View {
                         attemptStartNewPractice()
                     }
                     .accessibilityHint("Open topic selection")
+
+                    OutlinedAmberButton(title: "Analyze a clip", icon: "square.and.arrow.up") {
+                        AppHaptics.tap()
+                        attemptAnalyzeClip()
+                    }
+                    .accessibilityHint("Choose an existing audio or video file to analyze")
 
                     if !subscriptionManager.isSubscribed {
                         HStack(alignment: .top, spacing: 10) {
@@ -167,8 +179,15 @@ struct HomeView: View {
                     } else {
                         ForEach(viewModel.progress.recentSessions) { session in
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(session.topicTitle)
-                                    .font(.headline)
+                                HStack(spacing: 6) {
+                                    if session.isUploadedClip {
+                                        Image(systemName: "paperclip")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(AppTheme.Colors.brandYellow)
+                                    }
+                                    Text(session.displayTitle)
+                                        .font(.headline)
+                                }
                                 Text(AppFormatters.sessionDate.string(from: session.createdAt))
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
@@ -198,9 +217,16 @@ struct HomeView: View {
                 TopicSelectionView()
             }
             .fullScreenCover(isPresented: $showingPaywall) {
-                PaywallView(isDismissible: true) {
+                PaywallView(
+                    isDismissible: true,
+                    message: shouldOpenClipAfterPurchase ? clipPaywallMessage : nil
+                ) {
                     continueAfterPurchase()
                 }
+            }
+            .sheet(isPresented: $showingClipAnalysis) {
+                ClipAnalysisView()
+                    .environmentObject(environment)
             }
             .onAppear {
                 revealContent = true
@@ -217,6 +243,19 @@ struct HomeView: View {
 
         pendingTopicAfterPurchase = nil
         shouldOpenTopicsAfterPurchase = true
+        shouldOpenClipAfterPurchase = false
+        showingPaywall = true
+    }
+
+    private func attemptAnalyzeClip() {
+        if subscriptionManager.canStartPractice {
+            showingClipAnalysis = true
+            return
+        }
+
+        pendingTopicAfterPurchase = nil
+        shouldOpenTopicsAfterPurchase = false
+        shouldOpenClipAfterPurchase = true
         showingPaywall = true
     }
 
@@ -228,6 +267,7 @@ struct HomeView: View {
 
         pendingTopicAfterPurchase = topic
         shouldOpenTopicsAfterPurchase = false
+        shouldOpenClipAfterPurchase = false
         showingPaywall = true
     }
 
@@ -241,6 +281,12 @@ struct HomeView: View {
         if shouldOpenTopicsAfterPurchase {
             shouldOpenTopicsAfterPurchase = false
             showingTopics = true
+            return
+        }
+
+        if shouldOpenClipAfterPurchase {
+            shouldOpenClipAfterPurchase = false
+            showingClipAnalysis = true
         }
     }
 
@@ -335,6 +381,292 @@ private struct QuickTopicCard: View {
             RoundedRectangle(cornerRadius: AppTheme.CornerRadius.card)
                 .fill(Color.white)
         )
+    }
+}
+
+private struct OutlinedAmberButton: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.headline.weight(.semibold))
+                Text(title)
+                    .font(.headline)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 15)
+            .foregroundStyle(AppTheme.Colors.brandOrange)
+            .background(
+                RoundedRectangle(cornerRadius: AppTheme.CornerRadius.button)
+                    .fill(Color.white)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: AppTheme.CornerRadius.button)
+                    .stroke(AppTheme.Colors.brandYellow, lineWidth: 1.5)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct ClipAnalysisView: View {
+    private struct PreparedClip {
+        let audioURL: URL
+        let durationSec: TimeInterval
+    }
+
+    @EnvironmentObject private var environment: AppEnvironment
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var viewModel = RecordingViewModel()
+    @State private var clipLabel = ""
+    @State private var clipContext = ""
+    @State private var isChoosingFile = false
+    @State private var isExtractingAudio = false
+    @State private var errorMessage: String?
+    @State private var showingProcessingScreen = false
+    @State private var showingResults = false
+
+    private let maxClipBytes = 25 * 1024 * 1024
+    private let maxClipDuration: TimeInterval = 300
+    private let fileTooLargeMessage = "File too large. Please use a clip under 5 minutes."
+
+    private var allowedTypes: [UTType] {
+        [
+            .audio,
+            .movie,
+            .mpeg4Movie,
+            .quickTimeMovie,
+            UTType(filenameExtension: "mp3") ?? .audio,
+            UTType(filenameExtension: "m4a") ?? .audio,
+            UTType(filenameExtension: "wav") ?? .audio,
+            UTType(filenameExtension: "aac") ?? .audio,
+            UTType(filenameExtension: "mp4") ?? .movie,
+            UTType(filenameExtension: "mov") ?? .movie
+        ]
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Analyze a clip")
+                        .font(.title.bold())
+                        .foregroundStyle(AppTheme.Colors.textPrimary)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Who or what is this clip?")
+                            .font(.headline)
+                        TextField("e.g. Elon Musk TED Talk, My presentation practice", text: $clipLabel)
+                            .textFieldStyle(.roundedBorder)
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Context (optional)")
+                            .font(.headline)
+                        TextField("e.g. motivational speech, job interview answer", text: $clipContext)
+                            .textFieldStyle(.roundedBorder)
+                    }
+
+                    if isExtractingAudio {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Extracting audio...")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(AppTheme.Colors.textSecondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+                    }
+
+                    PrimaryButton(title: "Choose file", icon: "folder.fill") {
+                        isChoosingFile = true
+                    }
+                    .disabled(isExtractingAudio || viewModel.isProcessing)
+
+                    if let errorMessage {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.red)
+                            Text(errorMessage)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+                    }
+                }
+                .padding()
+            }
+            .background(AppTheme.Colors.background)
+            .navigationTitle("Uploaded Clip")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+            .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: allowedTypes, allowsMultipleSelection: false) { result in
+                handleFileImporter(result)
+            }
+            .fullScreenCover(isPresented: $showingProcessingScreen) {
+                RecordingProcessingView(
+                    viewModel: viewModel,
+                    onRetry: {
+                        viewModel.retryProcessing(
+                            sessionStore: environment.sessionStore,
+                            transcriptionService: environment.transcriptionService,
+                            analysisService: environment.analysisService
+                        )
+                    },
+                    onBackToRecording: {
+                        viewModel.clearProcessingError()
+                        showingProcessingScreen = false
+                    }
+                )
+                .interactiveDismissDisabled(true)
+            }
+            .navigationDestination(isPresented: $showingResults) {
+                if let session = viewModel.completedSession {
+                    ResultsView(session: session)
+                }
+            }
+            .onChange(of: viewModel.isProcessing) { isProcessing in
+                if isProcessing {
+                    showingProcessingScreen = true
+                }
+            }
+            .onChange(of: viewModel.completedSession) { session in
+                guard session != nil else { return }
+                showingProcessingScreen = false
+                showingResults = true
+            }
+        }
+    }
+
+    private func handleFileImporter(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            prepareAndProcess(url)
+        case .failure(let error):
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func prepareAndProcess(_ sourceURL: URL) {
+        errorMessage = nil
+        isExtractingAudio = true
+
+        Task {
+            do {
+                let prepared = try await prepareClip(sourceURL)
+                await MainActor.run {
+                    isExtractingAudio = false
+                    showingProcessingScreen = true
+                    viewModel.processUploadedClip(
+                        audioURL: prepared.audioURL,
+                        durationSec: prepared.durationSec,
+                        clipLabel: clipLabel,
+                        clipContext: clipContext,
+                        sessionStore: environment.sessionStore,
+                        transcriptionService: environment.transcriptionService,
+                        analysisService: environment.analysisService
+                    )
+                }
+            } catch {
+                await MainActor.run {
+                    isExtractingAudio = false
+                    errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func prepareClip(_ sourceURL: URL) async throws -> PreparedClip {
+        let didStartAccess = sourceURL.startAccessingSecurityScopedResource()
+        defer {
+            if didStartAccess {
+                sourceURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let sourceSize = try fileSize(at: sourceURL)
+        guard sourceSize <= maxClipBytes else {
+            throw ClipAnalysisError.message(fileTooLargeMessage)
+        }
+
+        let asset = AVURLAsset(url: sourceURL)
+        let duration = CMTimeGetSeconds(asset.duration)
+        guard duration.isFinite, duration > 0, duration <= maxClipDuration else {
+            throw ClipAnalysisError.message(fileTooLargeMessage)
+        }
+
+        let outputURL = try uniqueClipURL()
+        try await exportAudio(from: asset, to: outputURL)
+
+        let exportedSize = try fileSize(at: outputURL)
+        guard exportedSize > 0, exportedSize <= maxClipBytes else {
+            try? FileManager.default.removeItem(at: outputURL)
+            throw ClipAnalysisError.message(fileTooLargeMessage)
+        }
+
+        return PreparedClip(audioURL: outputURL, durationSec: duration)
+    }
+
+    private func exportAudio(from asset: AVAsset, to outputURL: URL) async throws {
+        guard let exportSession = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+            throw ClipAnalysisError.message("This file cannot be processed. Please choose a supported audio or video clip.")
+        }
+
+        exportSession.outputURL = outputURL
+        exportSession.outputFileType = .m4a
+        exportSession.shouldOptimizeForNetworkUse = true
+
+        try await withCheckedThrowingContinuation { continuation in
+            exportSession.exportAsynchronously {
+                switch exportSession.status {
+                case .completed:
+                    continuation.resume()
+                case .failed, .cancelled:
+                    continuation.resume(throwing: exportSession.error ?? ClipAnalysisError.message("Could not extract audio from this file."))
+                default:
+                    continuation.resume(throwing: ClipAnalysisError.message("Could not extract audio from this file."))
+                }
+            }
+        }
+    }
+
+    private func uniqueClipURL() throws -> URL {
+        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let url = directory.appendingPathComponent("clip-\(UUID().uuidString).m4a")
+        if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
+        return url
+    }
+
+    private func fileSize(at url: URL) throws -> Int {
+        let values = try url.resourceValues(forKeys: [.fileSizeKey])
+        return values.fileSize ?? 0
+    }
+}
+
+private enum ClipAnalysisError: LocalizedError {
+    case message(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .message(let message):
+            return message
+        }
     }
 }
 

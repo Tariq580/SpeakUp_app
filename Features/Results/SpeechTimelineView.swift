@@ -45,9 +45,10 @@ struct SpeechTimelineView: View {
                                 .offset(x: ratio * geometry.size.width)
                         }
 
-                        ForEach(words) { word in
+                        ForEach(Array(words.enumerated()), id: \.element.id) { index, word in
                             TimelineWordBar(
                                 word: word,
+                                isFiller: FillerWordDetector.isFiller(word: word, in: words, at: index),
                                 totalDuration: safeDuration,
                                 totalWidth: geometry.size.width
                             )
@@ -101,6 +102,7 @@ struct SpeechTimelineView: View {
 
 private struct TimelineWordBar: View {
     let word: WordTimestamp
+    let isFiller: Bool
     let totalDuration: Double
     let totalWidth: CGFloat
 
@@ -114,7 +116,7 @@ private struct TimelineWordBar: View {
 
     var body: some View {
         Rectangle()
-            .fill(word.isFillerWord ? Color.red : AppTheme.Colors.brandYellow)
+            .fill(isFiller ? Color.red : AppTheme.Colors.brandYellow)
             .frame(width: barWidth, height: 48)
             .cornerRadius(2)
             .offset(x: xPosition)

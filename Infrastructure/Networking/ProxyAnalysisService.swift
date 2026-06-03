@@ -304,16 +304,21 @@ private struct ImprovedSpeechPayload: Decodable {
 private actor AnalyzePracticeCache {
     private var byTranscript: [String: AnalysisResult] = [:]
 
-    func store(transcript: String, analysis: AnalysisResult) {
-        byTranscript[normalize(transcript)] = analysis
+    func store(transcript: String, source: PracticeSession.Source, clipLabel: String?, clipContext: String?, analysis: AnalysisResult) {
+        byTranscript[normalize(transcript, source: source, clipLabel: clipLabel, clipContext: clipContext)] = analysis
     }
 
-    func lookup(transcript: String) -> AnalysisResult? {
-        byTranscript[normalize(transcript)]
+    func lookup(transcript: String, source: PracticeSession.Source, clipLabel: String?, clipContext: String?) -> AnalysisResult? {
+        byTranscript[normalize(transcript, source: source, clipLabel: clipLabel, clipContext: clipContext)]
     }
 
-    private func normalize(_ transcript: String) -> String {
-        transcript.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    private func normalize(_ transcript: String, source: PracticeSession.Source, clipLabel: String?, clipContext: String?) -> String {
+        [
+            transcript.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+            source.rawValue,
+            clipLabel?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "",
+            clipContext?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        ].joined(separator: "|")
     }
 }
 
@@ -428,7 +433,7 @@ private struct AnalyzePracticeWordTimestampPayload: Decodable {
     }
 }
 
-final class DirectAnalyzePracticeService: TranscriptionServiceProtocol, AnalysisServiceProtocol, DetailedInsightsServiceProtocol, TranscriptionContextConfigurable, TranscriptionProgressReporting {
+final class DirectAnalyzePracticeService: TranscriptionServiceProtocol, AnalysisServiceProtocol, DetailedInsightsServiceProtocol, ClipTranscriptionContextConfigurable, TranscriptionProgressReporting {
     private let endpointURL: URL
     private let detailedEndpointURL: URL?
     private let session: URLSession
@@ -436,7 +441,13 @@ final class DirectAnalyzePracticeService: TranscriptionServiceProtocol, Analysis
     private let fallbackAnalysis = MockAnalysisService()
     private let contextLock = NSLock()
     private let progressLock = NSLock()
-    private var pendingContext: (topicTitle: String, durationSec: TimeInterval)?
+    private var pendingContext: (
+        topicTitle: String,
+        durationSec: TimeInterval,
+        source: PracticeSession.Source,
+        clipLabel: String?,
+        clipContext: String?
+    )?
     private var progressHandler: ((TranscriptionProgressEvent) -> Void)?
 
     init(endpointURL: URL, detailedEndpointURL: URL? = nil, session: URLSession = .shared) {
@@ -446,12 +457,34 @@ final class DirectAnalyzePracticeService: TranscriptionServiceProtocol, Analysis
     }
 
     func setTranscriptionContext(topicTitle: String, durationSec: TimeInterval) {
+        setTranscriptionContext(
+            topicTitle: topicTitle,
+            durationSec: durationSec,
+            source: .liveRecording,
+            clipLabel: nil,
+            clipContext: nil
+        )
+    }
+
+    func setTranscriptionContext(
+        topicTitle: String,
+        durationSec: TimeInterval,
+        source: PracticeSession.Source,
+        clipLabel: String?,
+        clipContext: String?
+    ) {
         let trimmedTopic = topicTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let safeTopic = trimmedTopic.isEmpty ? "General Practice" : trimmedTopic
         let safeDuration = durationSec.isFinite ? max(durationSec, 1) : 60
 
         contextLock.lock()
-        pendingContext = (topicTitle: safeTopic, durationSec: safeDuration)
+        pendingContext = (
+            topicTitle: safeTopic,
+            durationSec: safeDuration,
+            source: source,
+            clipLabel: clipLabel?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+            clipContext: clipContext?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        )
         contextLock.unlock()
     }
 
@@ -467,36 +500,73 @@ final class DirectAnalyzePracticeService: TranscriptionServiceProtocol, Analysis
         let context = consumeTranscriptionContext()
         let topicTitle = context?.topicTitle ?? "General Practice"
         let durationSec = context?.durationSec ?? 60
+        let source = context?.source ?? .liveRecording
         let payload = try await requestAnalyzePracticePayload(
             audioURL: audioURL,
             topicTitle: topicTitle,
             durationSec: durationSec,
+            source: source,
+            clipLabel: context?.clipLabel,
+            clipContext: context?.clipContext,
             endpointURL: endpointURL,
             timeoutInterval: 120,
             reportUploadCompletion: true
         )
 
         let transcript = try validateTranscript(payload.transcript)
-        await cacheAnalysisIfPresent(payload, transcript: transcript)
+        await cacheAnalysisIfPresent(
+            payload,
+            transcript: transcript,
+            source: source,
+            clipLabel: context?.clipLabel,
+            clipContext: context?.clipContext
+        )
         let timestamps = try decodeWordTimestamps(from: payload)
 
         return TranscriptionResponse(transcript: transcript, wordTimestamps: timestamps)
     }
 
     func fetchDetailedInsights(audioURL: URL, topicTitle: String, durationSec: TimeInterval) async throws -> DetailedInsightsResponse {
+        try await fetchDetailedInsights(
+            audioURL: audioURL,
+            topicTitle: topicTitle,
+            durationSec: durationSec,
+            source: .liveRecording,
+            clipLabel: nil,
+            clipContext: nil
+        )
+    }
+
+    func fetchDetailedInsights(
+        audioURL: URL,
+        topicTitle: String,
+        durationSec: TimeInterval,
+        source: PracticeSession.Source,
+        clipLabel: String?,
+        clipContext: String?
+    ) async throws -> DetailedInsightsResponse {
         try validateAudioFile(audioURL)
 
         let payload = try await requestAnalyzePracticePayload(
             audioURL: audioURL,
             topicTitle: topicTitle,
             durationSec: durationSec,
+            source: source,
+            clipLabel: clipLabel,
+            clipContext: clipContext,
             endpointURL: detailedEndpointURL ?? endpointURL,
             timeoutInterval: 180,
             reportUploadCompletion: false
         )
 
         let transcript = try validateTranscript(payload.transcript)
-        await cacheAnalysisIfPresent(payload, transcript: transcript)
+        await cacheAnalysisIfPresent(
+            payload,
+            transcript: transcript,
+            source: source,
+            clipLabel: clipLabel,
+            clipContext: clipContext
+        )
         guard let timestamps = try decodeWordTimestamps(from: payload), !timestamps.isEmpty else {
             throw APIValidationError.response("Invalid detailed insights response: word timestamps are missing.")
         }
@@ -526,7 +596,12 @@ final class DirectAnalyzePracticeService: TranscriptionServiceProtocol, Analysis
             throw APIValidationError.request("Invalid analysis request: durationSec must be a positive number.")
         }
 
-        if let cached = await cache.lookup(transcript: transcript) {
+        if let cached = await cache.lookup(
+            transcript: transcript,
+            source: request.source,
+            clipLabel: request.clipLabel,
+            clipContext: request.clipContext
+        ) {
             return cached
         }
 
@@ -537,6 +612,9 @@ final class DirectAnalyzePracticeService: TranscriptionServiceProtocol, Analysis
         audioURL: URL,
         topicTitle: String,
         durationSec: TimeInterval,
+        source: PracticeSession.Source,
+        clipLabel: String?,
+        clipContext: String?,
         endpointURL: URL,
         timeoutInterval: TimeInterval,
         reportUploadCompletion: Bool
@@ -567,6 +645,14 @@ final class DirectAnalyzePracticeService: TranscriptionServiceProtocol, Analysis
         body.append("Content-Disposition: form-data; name=\"duration\"\r\n\r\n".data(using: .utf8)!)
         body.append(duration.data(using: .utf8)!)
         body.append("\r\n".data(using: .utf8)!)
+
+        appendFormField(name: "source", value: source.rawValue, to: &body, boundary: boundary)
+        if let clipLabel = clipLabel?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
+            appendFormField(name: "clipLabel", value: clipLabel, to: &body, boundary: boundary)
+        }
+        if let clipContext = clipContext?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
+            appendFormField(name: "clipContext", value: clipContext, to: &body, boundary: boundary)
+        }
 
         body.append("--\(boundary)--\r\n".data(using: .utf8)!)
         request.setValue(String(body.count), forHTTPHeaderField: "Content-Length")
@@ -609,14 +695,26 @@ final class DirectAnalyzePracticeService: TranscriptionServiceProtocol, Analysis
         return try analysisPayload.toDomain()
     }
 
-    private func cacheAnalysisIfPresent(_ payload: AnalyzePracticePayload, transcript: String) async {
+    private func cacheAnalysisIfPresent(
+        _ payload: AnalyzePracticePayload,
+        transcript: String,
+        source: PracticeSession.Source,
+        clipLabel: String?,
+        clipContext: String?
+    ) async {
         guard let analysisPayload = payload.resolvedAnalysisPayload() else {
             return
         }
 
         do {
             let analysis = try analysisPayload.toDomain()
-            await cache.store(transcript: transcript, analysis: analysis)
+            await cache.store(
+                transcript: transcript,
+                source: source,
+                clipLabel: clipLabel,
+                clipContext: clipContext,
+                analysis: analysis
+            )
         } catch {
             // Keep transcription successful even if analysis payload is partially malformed.
         }
@@ -632,7 +730,20 @@ final class DirectAnalyzePracticeService: TranscriptionServiceProtocol, Analysis
         }
     }
 
-    private func consumeTranscriptionContext() -> (topicTitle: String, durationSec: TimeInterval)? {
+    private func appendFormField(name: String, value: String, to body: inout Data, boundary: String) {
+        body.append("--\(boundary)\r\n".data(using: .utf8)!)
+        body.append("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".data(using: .utf8)!)
+        body.append(value.data(using: .utf8)!)
+        body.append("\r\n".data(using: .utf8)!)
+    }
+
+    private func consumeTranscriptionContext() -> (
+        topicTitle: String,
+        durationSec: TimeInterval,
+        source: PracticeSession.Source,
+        clipLabel: String?,
+        clipContext: String?
+    )? {
         contextLock.lock()
         let context = pendingContext
         pendingContext = nil
@@ -681,7 +792,7 @@ final class DirectAnalyzePracticeService: TranscriptionServiceProtocol, Analysis
     }
 }
 
-final class BackendService: TranscriptionServiceProtocol, AnalysisServiceProtocol, DetailedInsightsServiceProtocol, TranscriptionContextConfigurable, TranscriptionProgressReporting {
+final class BackendService: TranscriptionServiceProtocol, AnalysisServiceProtocol, DetailedInsightsServiceProtocol, ClipTranscriptionContextConfigurable, TranscriptionProgressReporting {
     private let directService: DirectAnalyzePracticeService
 
     init(analyzePracticeURL: URL, detailedInsightsURL: URL? = nil, urlSession: URLSession = .shared) {
@@ -694,6 +805,22 @@ final class BackendService: TranscriptionServiceProtocol, AnalysisServiceProtoco
 
     func setTranscriptionContext(topicTitle: String, durationSec: TimeInterval) {
         directService.setTranscriptionContext(topicTitle: topicTitle, durationSec: durationSec)
+    }
+
+    func setTranscriptionContext(
+        topicTitle: String,
+        durationSec: TimeInterval,
+        source: PracticeSession.Source,
+        clipLabel: String?,
+        clipContext: String?
+    ) {
+        directService.setTranscriptionContext(
+            topicTitle: topicTitle,
+            durationSec: durationSec,
+            source: source,
+            clipLabel: clipLabel,
+            clipContext: clipContext
+        )
     }
 
     func setProgressHandler(_ handler: ((TranscriptionProgressEvent) -> Void)?) {
@@ -710,5 +837,29 @@ final class BackendService: TranscriptionServiceProtocol, AnalysisServiceProtoco
 
     func fetchDetailedInsights(audioURL: URL, topicTitle: String, durationSec: TimeInterval) async throws -> DetailedInsightsResponse {
         try await directService.fetchDetailedInsights(audioURL: audioURL, topicTitle: topicTitle, durationSec: durationSec)
+    }
+
+    func fetchDetailedInsights(
+        audioURL: URL,
+        topicTitle: String,
+        durationSec: TimeInterval,
+        source: PracticeSession.Source,
+        clipLabel: String?,
+        clipContext: String?
+    ) async throws -> DetailedInsightsResponse {
+        try await directService.fetchDetailedInsights(
+            audioURL: audioURL,
+            topicTitle: topicTitle,
+            durationSec: durationSec,
+            source: source,
+            clipLabel: clipLabel,
+            clipContext: clipContext
+        )
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
     }
 }

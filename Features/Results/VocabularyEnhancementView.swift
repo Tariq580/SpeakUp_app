@@ -2,6 +2,7 @@ import SwiftUI
 
 struct VocabularyEnhancementView: View {
     let enhancements: [VocabularyEnhancement]
+    let isUploadedClip: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -17,7 +18,7 @@ struct VocabularyEnhancementView: View {
                 .foregroundColor(.secondary)
 
             ForEach(enhancements) { enhancement in
-                VocabularyCard(enhancement: enhancement)
+                VocabularyCard(enhancement: enhancement, isUploadedClip: isUploadedClip)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -31,12 +32,13 @@ struct VocabularyEnhancementView: View {
 
 private struct VocabularyCard: View {
     let enhancement: VocabularyEnhancement
+    let isUploadedClip: Bool
     @State private var isExpanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("You said:")
+                Text(isUploadedClip ? "Speaker said:" : "You said:")
                     .font(.caption)
                     .foregroundColor(.secondary)
 

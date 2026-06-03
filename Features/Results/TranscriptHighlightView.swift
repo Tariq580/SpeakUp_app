@@ -16,8 +16,8 @@ struct TranscriptHighlightView: View {
             } else {
                 ScrollView {
                     FlowLayout(spacing: 6) {
-                        ForEach(words) { word in
-                            WordChip(word: word)
+                        ForEach(Array(words.enumerated()), id: \.element.id) { index, word in
+                            WordChip(word: word, isFiller: FillerWordDetector.isFiller(word: word, in: words, at: index))
                         }
                     }
                 }
@@ -54,18 +54,19 @@ struct TranscriptHighlightView: View {
 
 private struct WordChip: View {
     let word: WordTimestamp
+    let isFiller: Bool
 
     var body: some View {
         Text(word.word)
             .font(.body)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(word.isFillerWord ? Color.red.opacity(0.14) : AppTheme.Colors.brandYellowSoft.opacity(0.55))
-            .foregroundColor(word.isFillerWord ? .red : AppTheme.Colors.textPrimary)
+            .background(isFiller ? Color.red.opacity(0.14) : AppTheme.Colors.brandYellowSoft.opacity(0.55))
+            .foregroundColor(isFiller ? .red : AppTheme.Colors.textPrimary)
             .cornerRadius(6)
             .overlay(
                 RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(word.isFillerWord ? Color.red.opacity(0.25) : Color.clear, lineWidth: 1)
+                    .strokeBorder(isFiller ? Color.red.opacity(0.25) : Color.clear, lineWidth: 1)
             )
     }
 }

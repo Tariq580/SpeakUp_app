@@ -116,7 +116,10 @@ struct DetailedResultsView: View {
             let detailed = try await environment.detailedInsightsService.fetchDetailedInsights(
                 audioURL: workingSession.audioFileURL,
                 topicTitle: workingSession.topicTitle,
-                durationSec: workingSession.durationSec
+                durationSec: workingSession.durationSec,
+                source: workingSession.source,
+                clipLabel: workingSession.clipLabel,
+                clipContext: workingSession.clipContext
             )
 
             let updatedSession = PracticeSession(
@@ -129,7 +132,10 @@ struct DetailedResultsView: View {
                 transcript: detailed.transcript,
                 analysis: detailed.analysis ?? workingSession.analysis,
                 wordTimestamps: detailed.wordTimestamps,
-                status: detailed.analysis != nil ? .analyzed : workingSession.status
+                status: detailed.analysis != nil ? .analyzed : workingSession.status,
+                source: workingSession.source,
+                clipLabel: workingSession.clipLabel,
+                clipContext: workingSession.clipContext
             )
 
             workingSession = updatedSession
